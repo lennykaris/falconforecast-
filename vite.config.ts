@@ -1,11 +1,44 @@
+import type { IncomingMessage, ServerResponse } from 'http';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
-/** Serves /api/matches, /api/standings, and /api/match-detail during `npm run dev` using the
- * same logic as the Vercel functions in api/matches.js, api/standings.js, and
- * api/match-detail.js. */
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (req.method === 'GET' || req.method === 'HEAD') return {};
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+function attachVercelResHelpers(res: ServerResponse) {
+  const vercelRes = res as ServerResponse & {
+    status: (code: number) => typeof vercelRes;
+    json: (data: unknown) => void;
+  };
+  vercelRes.status = (code: number) => {
+    res.statusCode = code;
+    return vercelRes;
+  };
+  vercelRes.json = (data: unknown) => {
+    if (!res.getHeader('Content-Type')) {
+      res.setHeader('Content-Type', 'application/json');
+    }
+    res.end(JSON.stringify(data));
+  };
+  return vercelRes;
+}
+
+/** Serves /api/matches, /api/standings, /api/match-detail, and /api/paypal/* during
+ * `npm run dev` using the same logic as the Vercel serverless functions. */
 function sportsDataDevApi(): Plugin {
   return {
     name: 'sports-data-dev-api',
@@ -71,6 +104,30 @@ function sportsDataDevApi(): Plugin {
           res.end(JSON.stringify({ match: null, error: err instanceof Error ? err.message : 'Failed to fetch match detail' }));
         }
       });
+
+      const paypalRoutes: Record<string, () => Promise<{ default: (req: any, res: any) => Promise<void> }>> = {
+        // @ts-expect-error - plain JS Vercel handler
+        '/api/paypal/config': () => import('./api/paypal/config.js'),
+        // @ts-expect-error - plain JS Vercel handler
+        '/api/paypal/create-order': () => import('./api/paypal/create-order.js'),
+        // @ts-expect-error - plain JS Vercel handler
+        '/api/paypal/capture-order': () => import('./api/paypal/capture-order.js'),
+        // @ts-expect-error - plain JS Vercel handler
+        '/api/paypal/cancel-order': () => import('./api/paypal/cancel-order.js'),
+      };
+
+      for (const [route, loadHandler] of Object.entries(paypalRoutes)) {
+        server.middlewares.use(route, async (req, res) => {
+          const vercelRes = attachVercelResHelpers(res);
+          try {
+            const vercelReq = Object.assign(req, { body: await readJsonBody(req) });
+            const { default: handler } = await loadHandler();
+            await handler(vercelReq, vercelRes);
+          } catch (err) {
+            vercelRes.status(500).json({ error: err instanceof Error ? err.message : 'PayPal dev handler error' });
+          }
+        });
+      }
     },
   };
 }

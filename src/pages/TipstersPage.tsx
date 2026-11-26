@@ -10,6 +10,8 @@ import { usePredictions } from '../context/PredictionsContext';
 import { ALL_LEAGUES, ALL_MARKETS } from '../data/tipsters';
 import { usePaymentFlow } from '../hooks/usePaymentFlow';
 import { PaymentPendingView } from '../components/PaymentPendingView';
+import { PaymentMethodTabs, type PaymentMethod } from '../components/PaymentMethodTabs';
+import { PayPalCheckout } from '../components/PayPalCheckout';
 import { Confetti } from '../components/Confetti';
 import { TipsterReviewsSection } from '../components/TipsterReviewsSection';
 import { PredictionCard } from '../components/PredictionCard';
@@ -29,8 +31,9 @@ export const TipstersPage: React.FC = () => {
   // anyone who isn't subscribed regardless.
   const [viewingTipsterTips, setViewingTipsterTips] = useState<User | null>(null);
   const [subscriptionCycle, setSubscriptionCycle] = useState<'weekly' | 'monthly'>('monthly');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
   const [phone, setPhone] = useState('');
-  const { payState, payError, submit, reset } = usePaymentFlow();
+  const { payState, payError, submit, markSuccess, reset } = usePaymentFlow();
 
   // Filters
   const [activeLeague, setActiveLeague] = useState<string>('All');
@@ -74,17 +77,26 @@ export const TipstersPage: React.FC = () => {
     return leagueOk && marketOk;
   });
 
+  const completeSubscriptionSuccess = async () => {
+    await refetchSubscriptions();
+    setTimeout(() => {
+      reset();
+      setSelectedTipster(null);
+      setPhone('');
+    }, 2200);
+  };
+
   const handleSubscribe = async (tipster: User) => {
     if (!user || !phone.trim()) return;
     const success = await submit({ kind: 'tipster_subscription', tipsterId: tipster.id, billingCycle: subscriptionCycle, phone });
     if (success) {
-      await refetchSubscriptions();
-      setTimeout(() => {
-        reset();
-        setSelectedTipster(null);
-        setPhone('');
-      }, 2200);
+      await completeSubscriptionSuccess();
     }
+  };
+
+  const handlePayPalSubscribeSuccess = async () => {
+    markSuccess();
+    await completeSubscriptionSuccess();
   };
 
   const handleCloseSubscribeModal = () => {
@@ -462,49 +474,75 @@ export const TipstersPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* M-Pesa phone number */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1.5">
-                      <Smartphone className="w-3 h-3" /> M-Pesa Phone Number
-                    </label>
-                    <input
-                      type="tel"
-                      value={phone}
-                      onChange={e => setPhone(e.target.value)}
-                      placeholder="0712345678"
-                      className="w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-600 rounded-xl text-sm font-bold text-slate-800 dark:text-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0EA5E9]/30"
-                    />
-                  </div>
+                  <PaymentMethodTabs value={paymentMethod} onChange={setPaymentMethod} />
 
-                  {payError && (
-                    <p className="text-xs font-semibold text-rose-500">{payError}</p>
+                  {paymentMethod === 'mpesa' ? (
+                    <>
+                      {/* M-Pesa phone number */}
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1.5">
+                          <Smartphone className="w-3 h-3" /> M-Pesa Phone Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={phone}
+                          onChange={e => setPhone(e.target.value)}
+                          placeholder="0712345678"
+                          className="w-full px-3.5 py-2.5 border border-slate-300 dark:border-slate-600 rounded-xl text-sm font-bold text-slate-800 dark:text-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0EA5E9]/30"
+                        />
+                      </div>
+
+                      {payError && (
+                        <p className="text-xs font-semibold text-rose-500">{payError}</p>
+                      )}
+
+                      <div className="space-y-2">
+                        <button
+                          onClick={() => handleSubscribe(selectedTipster)}
+                          disabled={!phone.trim() || selectedPrice == null || selectedPrice <= 0}
+                          className="w-full py-3.5 bg-[#0EA5E9] hover:bg-sky-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 disabled:opacity-60"
+                        >
+                          <Lock className="w-4 h-4" />
+                          <span>
+                            {selectedPrice != null && selectedPrice > 0
+                              ? `Pay — KSh ${selectedPrice}/${subscriptionCycle === 'weekly' ? 'wk' : 'mo'}`
+                              : 'Price not set'}
+                          </span>
+                        </button>
+                        <button
+                          onClick={handleCloseSubscribeModal}
+                          className="w-full py-2.5 text-xs font-semibold text-slate-400 hover:text-slate-700"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="space-y-2">
+                      <PayPalCheckout
+                        method={paymentMethod}
+                        amountKes={selectedPrice ?? 0}
+                        disabled={selectedPrice == null || selectedPrice <= 0}
+                        getOrderParams={() => ({
+                          kind: 'tipster_subscription',
+                          tipsterId: selectedTipster.id,
+                          billingCycle: subscriptionCycle,
+                        })}
+                        onSuccess={handlePayPalSubscribeSuccess}
+                      />
+                      <button
+                        onClick={handleCloseSubscribeModal}
+                        className="w-full py-2.5 text-xs font-semibold text-slate-400 hover:text-slate-700"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   )}
-
-                  <div className="space-y-2">
-                    <button
-                      onClick={() => handleSubscribe(selectedTipster)}
-                      disabled={!phone.trim() || selectedPrice == null || selectedPrice <= 0}
-                      className="w-full py-3.5 bg-[#0EA5E9] hover:bg-sky-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 disabled:opacity-60"
-                    >
-                      <Lock className="w-4 h-4" />
-                      <span>
-                        {selectedPrice != null && selectedPrice > 0
-                          ? `Pay — KSh ${selectedPrice}/${subscriptionCycle === 'weekly' ? 'wk' : 'mo'}`
-                          : 'Price not set'}
-                      </span>
-                    </button>
-                    <button
-                      onClick={handleCloseSubscribeModal}
-                      className="w-full py-2.5 text-xs font-semibold text-slate-400 hover:text-slate-700"
-                    >
-                      Cancel
-                    </button>
-                  </div>
 
                   <div className="grid grid-cols-3 gap-2">
                     <div className="flex flex-col items-center gap-1 text-center">
                       <ShieldCheck className="w-4 h-4 text-[#0EA5E9]" />
-                      <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 leading-tight">Secure M-Pesa Checkout</span>
+                      <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 leading-tight">Secure Checkout</span>
                     </div>
                     <div className="flex flex-col items-center gap-1 text-center">
                       <Zap className="w-4 h-4 text-[#0EA5E9]" />

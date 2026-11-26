@@ -30,6 +30,12 @@ export function usePaymentFlow() {
     setPayError('');
   };
 
+  const markSuccess = () => {
+    sessionRef.current++;
+    setPayError('');
+    setPayState('success');
+  };
+
   const submit = async (params: PaymentFlowParams): Promise<boolean> => {
     const mySession = ++sessionRef.current;
     setPayState('pending');
@@ -60,5 +66,5 @@ export function usePaymentFlow() {
     }
   };
 
-  return { payState, payError, submit, reset };
+  return { payState, payError, submit, markSuccess, reset };
 }

@@ -1,5 +1,6 @@
 import { getSupabaseAdmin, kentapayQueryStatus } from './_lib/kentapay.js';
 import { resolvePayment } from './_lib/resolvePayment.js';
+import { getPayPalOrder, extractPayPalCaptureOutcome } from '../_lib/paypal.js';
 
 // How long a payment must have been PENDING before we bother querying it — Kentapay's own
 // docs recommend waiting ~5 minutes after the original request for the status to settle.
@@ -54,6 +55,32 @@ export default async function handler(req, res) {
   const results = [];
   for (const payment of pending || []) {
     try {
+      if (String(payment.reference).startsWith('PP')) {
+        if (payment.cloud_packet_id) {
+          const order = await getPayPalOrder(payment.cloud_packet_id);
+          if (order?.status === 'COMPLETED') {
+            const outcome = extractPayPalCaptureOutcome(order);
+            await resolvePayment(supabase, payment, {
+              success: true,
+              receiptNumber: outcome.captureId || null,
+            });
+            results.push({ reference: payment.reference, action: 'completed', status: 'COMPLETED' });
+            continue;
+          }
+        }
+        const ageMs = Date.now() - new Date(payment.created_at).getTime();
+        if (ageMs > 60 * 60 * 1000) {
+          await resolvePayment(supabase, payment, {
+            success: false,
+            failureMessage: 'PayPal checkout abandoned or expired',
+          });
+          results.push({ reference: payment.reference, action: 'failed', status: 'ABANDONED' });
+        } else {
+          results.push({ reference: payment.reference, action: 'left-pending', status: 'PENDING' });
+        }
+        continue;
+      }
+
       const data = await kentapayQueryStatus({ transactionId: payment.reference });
       // Kentapay's status codes can come back as either a string ('00') or a number (0) —
       // kentapay.js's own checkout/B2C status checks already guard against this; comparing

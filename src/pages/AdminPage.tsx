@@ -902,7 +902,7 @@ export const AdminPage: React.FC = () => {
                     <th className="py-3.5 px-4">Reference</th>
                     <th className="py-3.5 px-4">Type / Kind</th>
                     <th className="py-3.5 px-4 text-center">Amount</th>
-                    <th className="py-3.5 px-4">Phone</th>
+                    <th className="py-3.5 px-4">Phone / Method</th>
                     <th className="py-3.5 px-4">Status</th>
                     <th className="py-3.5 px-4">Failure Reason</th>
                     <th className="py-3.5 px-4 text-right">Created</th>

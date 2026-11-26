@@ -4,6 +4,8 @@ import { CheckCircle2, Clock, ShieldCheck, Smartphone } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePaymentFlow } from '../hooks/usePaymentFlow';
 import { PaymentPendingView } from '../components/PaymentPendingView';
+import { PaymentMethodTabs, type PaymentMethod } from '../components/PaymentMethodTabs';
+import { PayPalCheckout } from '../components/PayPalCheckout';
 
 export const TipsterApplyPage: React.FC = () => {
   const { user, isLoggedIn, isTipster, isAdmin } = useAuth();
@@ -12,6 +14,7 @@ export const TipsterApplyPage: React.FC = () => {
   const [bio, setBio] = useState('');
   const [weeklyPrice, setWeeklyPrice] = useState('');
   const [monthlyPrice, setMonthlyPrice] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
   const [phone, setPhone] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
@@ -107,12 +110,25 @@ export const TipsterApplyPage: React.FC = () => {
     if (success) setSubmitted(true);
   };
 
+  const validateApplicationDetails = (): string | null => {
+    const trimmed = bio.trim();
+    if (!trimmed || trimmed.length > 2000) {
+      return 'Enter a bio of up to 2,000 characters before paying.';
+    }
+    const w = Number(weeklyPrice);
+    const m = Number(monthlyPrice);
+    if (!Number.isInteger(w) || w < 100 || !Number.isInteger(m) || m < 200) {
+      return 'Weekly price must be at least KSh 100 and monthly price at least KSh 200.';
+    }
+    return null;
+  };
+
   const perks = [
     'Publish free and VIP predictions to the whole platform',
     'Set your own weekly & monthly subscription pricing',
     'Keep 80% of every subscription — Falcon Forecast takes 20%',
     'Build a public track record with win-rate stats',
-    'Pay a KSh 500 application fee by M-Pesa',
+    'Pay a KSh 500 application fee by Card, PayPal, or M-Pesa',
   ];
 
   return (
@@ -137,21 +153,6 @@ export const TipsterApplyPage: React.FC = () => {
         </ul>
 
         <form onSubmit={handleSubmit} className="rounded-2xl p-6 bet-card space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-widest block" style={{ color: 'var(--text-secondary)' }}>
-              M-Pesa Phone Number
-            </label>
-            <input
-              type="tel"
-              autoComplete="tel"
-              required
-              value={phone}
-              onChange={e => setPhone(e.target.value)}
-              placeholder="0712345678"
-              className="input-field w-full rounded-xl px-4 py-3 text-xs"
-            />
-          </div>
-
           <div className="space-y-1.5">
             <label className="text-[10px] font-bold uppercase tracking-widest block" style={{ color: 'var(--text-secondary)' }}>
               Bio
@@ -198,21 +199,55 @@ export const TipsterApplyPage: React.FC = () => {
             </div>
           </div>
 
-          {payError && (
-            <p className="text-center text-xs font-semibold text-rose-500">{payError}</p>
-          )}
+          <PaymentMethodTabs value={paymentMethod} onChange={setPaymentMethod} />
 
-          <button
-            type="submit"
-            className="w-full py-3.5 text-xs font-bold uppercase tracking-wider text-slate-950 rounded-xl transition-all hover:brightness-110 disabled:opacity-50 flex items-center justify-center gap-2"
-            style={{ backgroundColor: 'var(--brand)' }}
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            Pay KSh 500 & Apply
-          </button>
-          <p className="text-center text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            An M-Pesa prompt will be sent to your phone. Your application is submitted after payment is confirmed, then reviewed by an admin.
-          </p>
+          {paymentMethod === 'mpesa' ? (
+            <>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold uppercase tracking-widest block" style={{ color: 'var(--text-secondary)' }}>
+                  M-Pesa Phone Number
+                </label>
+                <input
+                  type="tel"
+                  autoComplete="tel"
+                  required
+                  value={phone}
+                  onChange={e => setPhone(e.target.value)}
+                  placeholder="0712345678"
+                  className="input-field w-full rounded-xl px-4 py-3 text-xs"
+                />
+              </div>
+
+              {payError && (
+                <p className="text-center text-xs font-semibold text-rose-500">{payError}</p>
+              )}
+
+              <button
+                type="submit"
+                className="w-full py-3.5 text-xs font-bold uppercase tracking-wider text-slate-950 rounded-xl transition-all hover:brightness-110 disabled:opacity-50 flex items-center justify-center gap-2"
+                style={{ backgroundColor: 'var(--brand)' }}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                Pay KSh 500 & Apply
+              </button>
+              <p className="text-center text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                An M-Pesa prompt will be sent to your phone. Your application is submitted after payment is confirmed, then reviewed by an admin.
+              </p>
+            </>
+          ) : (
+            <PayPalCheckout
+              method={paymentMethod}
+              amountKes={500}
+              validateBeforeOrder={validateApplicationDetails}
+              getOrderParams={() => ({
+                kind: 'tipster_application',
+                bio: bio.trim(),
+                weeklyPrice: Number(weeklyPrice),
+                monthlyPrice: Number(monthlyPrice),
+              })}
+              onSuccess={() => setSubmitted(true)}
+            />
+          )}
         </form>
       </div>
     </div>
