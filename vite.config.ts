@@ -105,29 +105,21 @@ function sportsDataDevApi(): Plugin {
         }
       });
 
-      const paypalRoutes: Record<string, () => Promise<{ default: (req: any, res: any) => Promise<void> }>> = {
-        // @ts-expect-error - plain JS Vercel handler
-        '/api/paypal/config': () => import('./api/paypal/config.js'),
-        // @ts-expect-error - plain JS Vercel handler
-        '/api/paypal/create-order': () => import('./api/paypal/create-order.js'),
-        // @ts-expect-error - plain JS Vercel handler
-        '/api/paypal/capture-order': () => import('./api/paypal/capture-order.js'),
-        // @ts-expect-error - plain JS Vercel handler
-        '/api/paypal/cancel-order': () => import('./api/paypal/cancel-order.js'),
-      };
-
-      for (const [route, loadHandler] of Object.entries(paypalRoutes)) {
-        server.middlewares.use(route, async (req, res) => {
-          const vercelRes = attachVercelResHelpers(res);
-          try {
-            const vercelReq = Object.assign(req, { body: await readJsonBody(req) });
-            const { default: handler } = await loadHandler();
-            await handler(vercelReq, vercelRes);
-          } catch (err) {
-            vercelRes.status(500).json({ error: err instanceof Error ? err.message : 'PayPal dev handler error' });
-          }
-        });
-      }
+      server.middlewares.use('/api/paypal', async (req, res) => {
+        const vercelRes = attachVercelResHelpers(res);
+        try {
+          const action = (req.url || '').split('?')[0].replace(/^\/+/, '').split('/')[0];
+          const vercelReq = Object.assign(req, {
+            body: await readJsonBody(req),
+            query: { action },
+          });
+          // @ts-expect-error - plain JS Vercel handler
+          const { default: handler } = await import('./api/paypal/[action].js');
+          await handler(vercelReq, vercelRes);
+        } catch (err) {
+          vercelRes.status(500).json({ error: err instanceof Error ? err.message : 'PayPal dev handler error' });
+        }
+      });
     },
   };
 }
